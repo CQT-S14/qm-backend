@@ -1,25 +1,59 @@
 # qm-backend
 
-Prototype Quantum Machines backend for the CQT-S14 Qibo fork with enabled conditional-operations API. 
+A Qibo backend for running circuits with measurement-dependent `IfElse` and
+`Switch` operations on Quantum Machines hardware. It handles circuit conversion,
+physical placement, gate translation and QUA compilation, and returns
+Qibo-compatible measurement results.
 
-## Environment
+**Status:** prototype built around a hardware-demonstrated execution pipeline. The underlying Qibo → OpenQASM 3 → Qiskit → QM route has successfully run conditional circuits on real hardware. This package brings that route into a selectable Qibo backend; its configuration, placement, transpilation and offline QUA compilation have been verified, with execution and result handling tested using mocked responses. End-to-end hardware validation through the packaged backend couldn't be tested because QM access was disconnected a few hours before finalizig this backend.
 
-Development runs on `nqch-deploy`:
+## Installation
 
-| Item | Absolute server path |
-| --- | --- |
-| Workspace | `/mnt/home/nqch-deploy/test-qm-backend` |
-| Python 3.12 environment | `/mnt/home/nqch-deploy/test-qm-backend/.venv` |
-| Backend source | `/mnt/home/nqch-deploy/test-qm-backend/qm-backend` |
-| Editable Qibo source | `/mnt/home/nqch-deploy/test-qm-backend/CQT-qibo` |
+Requires **Python 3.12**, the CQT-S14 Qibo fork's `eo-qm-backend` integration,
+and a compatible machine configuration with its `quam_config.Quam` package.
+The public Qibo 0.3.7 release alone does not include yet the Conditional Operations API.
+
+From this repository's root, install into a dedicated environment:
 
 ```bash
-source /mnt/home/nqch-deploy/test-qm-backend/.venv/bin/activate
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install "qibo @ git+https://github.com/CQT-S14/CQT-qibo.git@eo-qm-backend"
+python -m pip install -e .
 ```
 
-The full creation procedure is in [environment.md](environment.md). 
+The machine-specific `quam_config` package must be supplied separately; it is
+not installed by these commands. Package dependencies are listed in
+[pyproject.toml](pyproject.toml).
 
-## Select and configure
+## Configuration
+
+Store each machine's `state.json` and `wiring.json` in a configuration directory.
+The wiring file must include `wiring` and `network` objects. Configuration files
+are read without modifying them.
+
+To select a configuration by name, set its parent directory:
+
+```bash
+export QM_BACKEND_PLATFORMS=/path/to/qm-configurations
+```
+
+Then `platform="my_device"` (for example "sinq20" at CQT) selects that directory's `my_device` subfolder.
+Here, `platform` means a QuAM/QM configuration; it does not select a QiboLab
+platform or pulse-compilation path.
+
+Alternatively, pass `configuration_path="/path/to/my_device"` instead of
+`platform`. Supply exactly one of these arguments.
+
+`physical_qubits` is required: its first entry places logical qubit 0, its second
+places logical qubit 1, and so on. Names must exist in the machine configuration
+and provide the connections needed by the circuit. The optional `cz_macro`
+argument defaults to `"cz_flattop"` and must name an available qubit-pair macro.
+
+## Usage
+
+This example performs a measurement-controlled reset. Replace the configuration
+and physical qubit names with those of your machine.
 
 ```python
 import qibo
@@ -27,148 +61,88 @@ from qibo import Circuit, gates
 
 qibo.set_backend(
     "qm-backend",
-    platform="sinq20",
-    physical_qubits=("q15", "q19"),
+    platform="my_device", # eg. "sinq20"
+    physical_qubits=("q15",),
 )
-backend = qibo.get_backend()
-```
 
-`physical_qubits` is required and lists physical names in logical-wire order:
-logical 0 → q15, logical 1 → q19. Supply exactly one of `platform` or
-`configuration_path`. Optional `cz_macro` defaults to `"cz_flattop"`.
-Python imports use `qm_backend`; Qibo selection uses `"qm-backend"`.
-
-Here `platform` means **a named QuAM/QM machine configuration**, not a
-`qibolab.Platform` object. It does not select the QiboLab execution path.
-The backend resolves the name beneath the directory specified by
-`QM_BACKEND_PLATFORMS`. On this server, set it before selecting the backend:
-
-```bash
-export QM_BACKEND_PLATFORMS=/mnt/scratch/qibolab_platforms_nqch
-```
-
-`platform="sinq20"` therefore loads `state.json` and `wiring.json` from
-`/mnt/scratch/qibolab_platforms_nqch/sinq20`. The files are read only. No
-`platform.py` or QiboLab platform loader is used. Missing settings, unknown
-names or missing configuration files raise clear errors.
-
-Alternatively, `configuration_path="/absolute/path/to/configuration"` loads an
-explicit directory without requiring the environment variable. Passing it
-together with `platform` is rejected.
-
-Selection loads configuration and installs the established macros without
-opening a machine connection.
-
-## Prepare offline or execute
-
-```python
-circuit = Circuit(2)
+circuit = Circuit(1)
 circuit.add(gates.H(0))
 feedback = circuit.add(gates.M(0, collapse=True, register_name="feedback"))
-circuit.add(gates.IfElse(feedback.is_one(), then_do=gates.X(1)))
-circuit.add(gates.M(1, register_name="result"))
+circuit.add(gates.IfElse(feedback.is_one(), then_do=gates.X(0)))
+circuit.add(gates.M(0, register_name="result"))
 
-# Offline: no hardware execution.
+# Check placement, gate translation and QUA compilation without hardware access.
+backend = qibo.get_backend()
 prepared = backend.prepare_circuit(circuit)
 print(prepared.native)
 print(prepared.preflight.branch_lines)
-```
 
-Preparation exports QASM 3, imports Qiskit, applies the supplied placement, then
-uses the same two optimization-level-0 transpilation calls as the demos.
-`prepared` retains the intermediate circuits, QASM, register/measurement mapping
-and generated QUA. `preflight=False` skips QUA compilation only. The preflight
-checks branches and outputs; it does not prove hardware behavior. Preparation
-does not open or replace connections, including when reusing a backend after
-an execution. Modifying a prepared circuit invalidates its preflight.
-
-**The following call executes on hardware. Run it only inside a job you submit:**
-
-```python
+# Execute on hardware when access is available.
 result = circuit(nshots=1000)
+print(result.frequencies())
 ```
 
-Ordinary execution bypasses global Qibo transpilation, prepares/preflights the
-circuit, then calls the underlying Qiskit QM backend with `memory=True`.
-The returned result contains actual shot records, not simulated samples.
+Selecting the backend and preparing a circuit do not open a hardware connection.
+Calling `circuit(...)` prepares the circuit and delegates hardware execution to
+`qiskit-qm-provider`. It does not fall back to simulation. Use your facility's
+usual job submission procedure when hardware access requires a scheduler.
 
-## Read results and make plots
+The preparation path is:
 
-`result` is a `qibo.result.MeasurementOutcomes` subclass:
+```text
+Qibo → OpenQASM 3 → Qiskit → physical placement → QM target gates → QUA
+```
+
+The backend handles transpilation in place of Qibo's global transpiler. Offline
+preparation retains intermediate circuits and generated QUA for inspection;
+passing `preflight=False` skips only a final QUA compilation check to validate the QUA code that would be generated by the provider downstream and actually run on the QM machine. 
+
+## Results
+
+The returned `QMResult` extends Qibo's `MeasurementOutcomes`:
 
 ```python
-result.frequencies()                    # Final measurement counts, Qibo order.
-result.samples(registers=True)          # Final registers, one row per shot.
-result.probabilities()                  # Empirical final-measurement probabilities.
-
-result.register_frequencies()           # ALL named registers, including feedback.
-result.register_samples()               # ALL registers, aligned by shot.
+result.frequencies()                         # Final measurement counts.
+result.samples()                             # Final samples, one row per shot.
+result.probabilities()                       # Empirical final probabilities.
+result.register_frequencies()                # Counts for every register.
+result.register_samples()                    # All registers, aligned by shot.
 result.joint_frequencies(("feedback", "result"))
-feedback.samples()                      # Original Qibo measurement handle.
+print(result.qm_job_id)
 ```
 
-Standard Qibo `samples`/`frequencies` methods describe final measurements;
-`register_samples`/`register_frequencies` include intermediate reads too.
-Repeated measurements of one qubit remain separate events. Named registers
-use Qibo bit order, not Qiskit's displayed bitstring order. Joint binary keys
-contain register bitstrings separated by spaces, in the requested register order.
-This preserves the data needed for reset, teleportation and syndrome/final-result
-plots. `register_names` and `register_qubits` describe the actual exported names
-and logical-qubit ordering, including exporter-generated name suffixes.
+Standard Qibo methods describe final measurements. The register methods also
+include intermediate measurements, preserving repeated reads and their
+correlations. Bitstrings follow Qibo ordering; joint keys separate the requested
+registers with spaces. Probabilities are available only for finally measured
+qubits. In general, counts tell us how often each outcome occurred, but not which intermediate and final measurements belong to the same shot. We request those per-shot records from the provider so we can preserve those relationships without guessing.
 
-`qiskit_counts`, `qiskit_result`, `qm_job_id` and `qm_job` retain the downstream
-output and provenance. Results are independent snapshots: rerunning a circuit
-updates its measurement handles without overwriting earlier returned results.
-Probabilities are available only for finally measured qubits.
+Save and reload results, including intermediate measurement histories, with
+`result.dump(path)` and `qm_backend.results.QMResult.load(path)`. Live hardware
+job objects are not restored.
 
-For persistence, use `result.dump(path)` and
-`qm_backend.results.QMResult.load(path)`. This preserves feedback/history as well
-as final samples; live job/result objects are not restored. Qibo's generic
-`load_result` does not register this external subclass.
+Saving and reloading the result preserves the measurements and QM job ID, but not the live hardware job Python object.
 
-## Requirements and current limits
 
-- Requires the CQT-qibo fork with the `eo-qm-backend` integration, commit
-  `e475bc635d605f77487f1f7438faa7097ad23a3a` or a compatible descendant.
-  Public `qibo==0.3.7` alone is insufficient. The server checkout was verified at
-  that commit after Elis pushed/pulled it.
-- The user supplies suitable placement. Unknown/duplicate names, wrong lengths,
-  unsupported target operations and routing outside the selected set are rejected.
-- At least one final non-feedback measurement is required. Repeated reads should
-  use collapsing intermediate measurements; duplicate final qubit reads are
-  unsupported. Simulator initial-state inputs, artificial measurement bit-flip
-  noise and batch execution are unsupported. Shots must be a positive integer.
-- Runtime setup uses `qiskit-qm-provider` directly, the extracted macro additions,
-  and site-specific `quam_config`. Arthur's original Qibo provider remains
-  installed as reference but is not imported by this backend.
-- The environment retains the known conflict: Qibo requires `cma>=4,<5`,
-  qibocal 0.2.6 requires `cma>=3.3,<4`, and cma is 3.4.0. This hardware route
-  does not invoke CMA; unrelated optimization/calibration compatibility is not
-  established.
-- Only Elis submits Slurm jobs. Installing/importing/preparing does not submit
-  jobs; calling `circuit(...)` now delegates actual execution to QM.
+## Current limitations
 
-See [ROADMAP.md](ROADMAP.md) for deferred work and
-[tests/README.md](tests/README.md) for validation details.
+- Placement is supplied by the user. Automatic placement and general routing
+  are not implemented; operations outside the supplied placement or supported
+  machine gates are rejected.
+- Execution supports one uncompiled circuit with a positive integer shot count
+  and at least one final measurement. Batch execution, simulator initial-state
+  inputs, simulated measurement bit-flip noise and duplicate final reads of a
+  qubit are unsupported.
+- Qibo's required `cma>=4,<5` conflicts with qibocal 0.2.6's `cma>=3.3,<4`.
+  This execution path does not use CMA, but that does not resolve compatibility
+  for other optimization or calibration tasks.
 
-## Standalone fast-reset script
 
-`EO_examples/runner.py` is an ordinary one-qubit Qibo script using
-`platform="sinq20"`, physical qubit q5 and 1,000 shots. Its `#SBATCH --export`
-directive supplies `QM_BACKEND_PLATFORMS`, so no separate shell export is needed
-when submitting that file. Its headers select the isolated Python interpreter
-and put `.out`/`.err` files in `test-qm-backend/slurm_logs/`.
+## Attribution and license
 
-```bash
-sbatch /mnt/home/nqch-deploy/test-qm-backend/qm-backend/EO_examples/runner.py
-```
+Adapted from Arthur Strauss's
+[qibo-qm-provider](https://github.com/arthurostrauss/qibo-qm-provider).
+Arthur's [qiskit-qm-provider](https://github.com/arthurostrauss/qiskit-qm-provider) and
+`qm-qasm` remain downstream dependencies.
 
-This is a hardware execution command for the user to submit. The script has no
-demo selector, command-line argument parser or simulation/offline-mode switch.
-
-## Attribution
-
-Adapted from the relevant parts of Arthur Strauss's
-[qibo-qm-provider](https://github.com/arthurostrauss/qibo-qm-provider), Apache-2.0.
-[qiskit-qm-provider](https://github.com/arthurostrauss/qiskit-qm-provider) and
-`qm-qasm` remain downstream dependencies. See [NOTICE](NOTICE).
+Licensed under Apache 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
