@@ -1,7 +1,30 @@
 """Load the same external configuration and CZ selection as the working demos."""
 
 import json
+import os
 from pathlib import Path
+
+
+def resolve_configuration_path(*, platform=None, configuration_path=None):
+    """Resolve a named QuAM configuration; this never loads a QiboLab Platform."""
+    if (platform is None) == (configuration_path is None):
+        raise ValueError("Supply exactly one of platform or configuration_path")
+    if configuration_path is not None:
+        return Path(configuration_path).expanduser().resolve()
+    if not isinstance(platform, str):
+        raise TypeError("platform must be a string naming a QM configuration")
+    if not platform.strip() or platform in {".", ".."} or "/" in platform or "\\" in platform:
+        raise ValueError("platform must be a single configuration-folder name, such as 'sinq20'")
+    root = os.environ.get("QM_BACKEND_PLATFORMS")
+    if root is None or not root.strip():
+        raise RuntimeError(
+            "QM_BACKEND_PLATFORMS is not set; set it to the parent directory of "
+            "your QM configurations, or provide configuration_path instead"
+        )
+    path = (Path(root).expanduser() / platform).resolve()
+    if not path.is_dir():
+        raise FileNotFoundError(f"QM platform {platform!r} was not found at {path}")
+    return path
 
 
 def load_machine(configuration_path: Path):

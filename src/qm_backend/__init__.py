@@ -11,13 +11,9 @@ class MetaBackend:
     """Load only our QM backend; no QiboLab platform backend is exposed."""
 
     @staticmethod
-    def load(*, configuration_path, physical_qubits, cz_macro="cz_flattop", platform=None):
-        if platform is not None:
-            raise ValueError(
-                "qm-backend has no selectable platform route; use configuration_path "
-                "to select the QuAM configuration directory."
-            )
+    def load(*, physical_qubits, platform=None, configuration_path=None, cz_macro="cz_flattop"):
         return QMBackend(
+            platform=platform,
             configuration_path=configuration_path,
             physical_qubits=physical_qubits,
             cz_macro=cz_macro,

@@ -1,13 +1,10 @@
 # qm-backend
 
-Prototype Quantum Machines backend for the CQT-S14 Qibo conditional-operation
-fork. Setup, offline preparation, hardware delegation and Qibo-compatible results
-are implemented. **Real hardware validation of this new backend is pending.**
-Tests so far use real offline compilation with mocked hardware responses.
+Prototype Quantum Machines backend for the CQT-S14 Qibo fork with enabled conditional-operations API. 
 
 ## Environment
 
-Development runs on `cqt-paul-server-nqch-deploy`:
+Development runs on `nqch-deploy`:
 
 | Item | Absolute server path |
 | --- | --- |
@@ -20,9 +17,7 @@ Development runs on `cqt-paul-server-nqch-deploy`:
 source /mnt/home/nqch-deploy/test-qm-backend/.venv/bin/activate
 ```
 
-The full creation procedure is in [environment.md](environment.md). Keep the
-existing `test_qm_run` environment and checkout untouched. Never add their
-site-packages or source paths as a runtime fallback.
+The full creation procedure is in [environment.md](environment.md). 
 
 ## Select and configure
 
@@ -32,17 +27,34 @@ from qibo import Circuit, gates
 
 qibo.set_backend(
     "qm-backend",
-    configuration_path="/mnt/scratch/qibolab_platforms_nqch/sinq20",
+    platform="sinq20",
     physical_qubits=("q15", "q19"),
 )
 backend = qibo.get_backend()
 ```
 
-Both arguments are required. `configuration_path` contains `state.json` and
-`wiring.json`; neither file is modified. `physical_qubits` lists physical names
-in logical-wire order: logical 0 → q15, logical 1 → q19. Optional `cz_macro`
-defaults to `"cz_flattop"`. No QiboLab `platform` route is exposed. Python imports
-use `qm_backend`; Qibo selection uses `"qm-backend"`.
+`physical_qubits` is required and lists physical names in logical-wire order:
+logical 0 → q15, logical 1 → q19. Supply exactly one of `platform` or
+`configuration_path`. Optional `cz_macro` defaults to `"cz_flattop"`.
+Python imports use `qm_backend`; Qibo selection uses `"qm-backend"`.
+
+Here `platform` means **a named QuAM/QM machine configuration**, not a
+`qibolab.Platform` object. It does not select the QiboLab execution path.
+The backend resolves the name beneath the directory specified by
+`QM_BACKEND_PLATFORMS`. On this server, set it before selecting the backend:
+
+```bash
+export QM_BACKEND_PLATFORMS=/mnt/scratch/qibolab_platforms_nqch
+```
+
+`platform="sinq20"` therefore loads `state.json` and `wiring.json` from
+`/mnt/scratch/qibolab_platforms_nqch/sinq20`. The files are read only. No
+`platform.py` or QiboLab platform loader is used. Missing settings, unknown
+names or missing configuration files raise clear errors.
+
+Alternatively, `configuration_path="/absolute/path/to/configuration"` loads an
+explicit directory without requiring the environment variable. Passing it
+together with `platform` is rejected.
 
 Selection loads configuration and installs the established macros without
 opening a machine connection.
@@ -139,15 +151,20 @@ as final samples; live job/result objects are not restored. Qibo's generic
 See [ROADMAP.md](ROADMAP.md) for deferred work and
 [tests/README.md](tests/README.md) for validation details.
 
-## Existing hardware demonstrations
+## Standalone fast-reset script
 
-The reviewed runner in `examples/hardware_demos.py` contains the same four
-circuits as the existing demonstrations. It defaults to offline checks; actual
-execution needs `--execute` inside a user-submitted Slurm job. It saves circuit /
-QUA inspection artifacts, full result history and a JSON summary for plotting.
-See [examples/SLURM.md](examples/SLURM.md) for the four exact submission commands,
-using the original 1,000/10,000-shot counts. No hardware job has been submitted during
-prototype development.
+`EO_examples/runner.py` is an ordinary one-qubit Qibo script using
+`platform="sinq20"`, physical qubit q5 and 1,000 shots. Its `#SBATCH --export`
+directive supplies `QM_BACKEND_PLATFORMS`, so no separate shell export is needed
+when submitting that file. Its headers select the isolated Python interpreter
+and put `.out`/`.err` files in `test-qm-backend/slurm_logs/`.
+
+```bash
+sbatch /mnt/home/nqch-deploy/test-qm-backend/qm-backend/EO_examples/runner.py
+```
+
+This is a hardware execution command for the user to submit. The script has no
+demo selector, command-line argument parser or simulation/offline-mode switch.
 
 ## Attribution
 

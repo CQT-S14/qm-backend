@@ -12,7 +12,11 @@ two Qiskit transpilation passes. Exclude the QiboLab platform/pulse path.
 - Machine/configuration loading and the working macro setup, using the
   downstream Qiskit QM backend directly.
 - Exclusive `qibo.set_backend("qm-backend", ...)` loader with explicit
-  configuration path and physical names in logical-wire order.
+  configuration selection and physical names in logical-wire order.
+- Named `platform="sinq20"` lookup through `QM_BACKEND_PLATFORMS`, implemented
+  in `setup.py` without constructing a QiboLab Platform. An explicit
+  `configuration_path` remains an alternative; the two inputs are mutually
+  exclusive. The standalone runner supplies the lookup setting via Slurm export.
 - Offline tests for selection, configuration, invalid inputs and real sinq20
   setup with network connections blocked.
 - `prepare_circuit`: QASM 3 conversion, explicit placement, the two established

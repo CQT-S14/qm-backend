@@ -14,7 +14,7 @@ import qibo
 from qibo.backends import _Global
 
 from qm_backend import MetaBackend, QMBackend
-from qm_backend.setup import create_qiskit_backend, load_machine
+from qm_backend.setup import create_qiskit_backend, load_machine, resolve_configuration_path
 
 
 class SelectionTests(unittest.TestCase):
@@ -63,9 +63,20 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distinct"):
             self.select()
 
-    def test_platform_route_not_exposed(self):
-        with self.assertRaisesRegex(ValueError, "no selectable platform"):
+    def test_platform_and_explicit_path_are_mutually_exclusive(self):
+        with self.assertRaisesRegex(ValueError, "exactly one"):
             self.select(platform="sinq20")
+
+    def test_named_platform_selects_our_backend(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sinq20"
+            path.mkdir()
+            with patch.dict(os.environ, {"QM_BACKEND_PLATFORMS": folder}):
+                backend = self.select(configuration_path=None, platform="sinq20")
+            self.assertIs(type(backend), QMBackend)
+            self.assertEqual(backend.configuration_path, path.resolve())
+            self.assertEqual(backend.platform, "sinq20")
+            self.assertIs(backend.qiskit_backend, self.downstream)
 
     def test_execution_does_not_fall_back_to_numpy(self):
         backend = self.select()
@@ -78,6 +89,41 @@ class SelectionTests(unittest.TestCase):
                                  (backend.execute_circuit_repeated, circuit)]:
             with self.subTest(method=method.__name__), self.assertRaises(NotImplementedError):
                 method(argument)
+
+
+class PlatformLookupTests(unittest.TestCase):
+    def test_explicit_path_does_not_require_lookup_setting(self):
+        with patch.dict(os.environ, {"QM_BACKEND_PLATFORMS": ""}):
+            self.assertEqual(resolve_configuration_path(configuration_path="/explicit/config"),
+                             Path("/explicit/config").resolve())
+
+    def test_missing_selection_or_lookup_setting(self):
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            resolve_configuration_path()
+        with patch.dict(os.environ, {"QM_BACKEND_PLATFORMS": ""}):
+            with self.assertRaisesRegex(RuntimeError, "QM_BACKEND_PLATFORMS"):
+                resolve_configuration_path(platform="sinq20")
+
+    def test_unknown_name_and_invalid_name(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"QM_BACKEND_PLATFORMS": folder}):
+            with self.assertRaisesRegex(FileNotFoundError, "missing"):
+                resolve_configuration_path(platform="missing")
+            for name in ("", " ", ".", "..", "../sinq20", "/sinq20", "a/b", "a\\b"):
+                with self.subTest(platform=name), self.assertRaises(ValueError):
+                    resolve_configuration_path(platform=name)
+            with self.assertRaises(TypeError):
+                resolve_configuration_path(platform=object())
+
+    def test_named_lookup_uses_existing_configuration_file_checks(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"QM_BACKEND_PLATFORMS": folder}):
+            path = Path(folder) / "sinq20"
+            path.mkdir()
+            resolved = resolve_configuration_path(platform="sinq20")
+            with self.assertRaisesRegex(FileNotFoundError, "state.json"):
+                load_machine(resolved)
+            (path / "state.json").write_text("{}")
+            with self.assertRaisesRegex(FileNotFoundError, "wiring.json"):
+                load_machine(resolved)
 
 
 class ConfigurationTests(unittest.TestCase):

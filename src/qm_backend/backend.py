@@ -2,11 +2,10 @@
 
 from collections.abc import Sequence
 from numbers import Integral
-from pathlib import Path
 
 from qibo.backends import NumpyBackend
 
-from .setup import create_qiskit_backend, load_machine
+from .setup import create_qiskit_backend, load_machine, resolve_configuration_path
 
 
 class QMBackend(NumpyBackend):
@@ -15,12 +14,13 @@ class QMBackend(NumpyBackend):
     NumPy supplies classical array helpers; circuit execution delegates to QM.
 
     Args:
-        configuration_path: Directory containing state.json and wiring.json.
+        platform: Configuration-folder name under QM_BACKEND_PLATFORMS.
+        configuration_path: Explicit directory, as an alternative to platform.
         physical_qubits: Physical names in logical-wire order, e.g. ("q15", "q19").
         cz_macro: Existing pair macro to expose as cz, default cz_flattop.
     """
 
-    def __init__(self, *, configuration_path, physical_qubits, cz_macro="cz_flattop"):
+    def __init__(self, *, physical_qubits, platform=None, configuration_path=None, cz_macro="cz_flattop"):
         if isinstance(physical_qubits, (str, bytes)) or not isinstance(
             physical_qubits, Sequence
         ):
@@ -37,7 +37,10 @@ class QMBackend(NumpyBackend):
         self.name = "qm-backend"
         self.supports_circuit_control_flow = True
         self.handles_circuit_transpilation = True
-        self.configuration_path = Path(configuration_path).expanduser().resolve()
+        self.configuration_path = resolve_configuration_path(
+            platform=platform, configuration_path=configuration_path,
+        )
+        self.platform = platform
         self.cz_macro = cz_macro
         self._physical_qubits = names
         self.machine = load_machine(self.configuration_path)
