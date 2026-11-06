@@ -1,0 +1,13 @@
+qm-backend
+
+This prototype is based on the relevant architecture of qibo-qm-provider by
+Arthur Strauss: https://github.com/arthurostrauss/qibo-qm-provider
+Upstream reference commit: 84ab0a7347c766d28845ac18cca93442d7c5628d
+Upstream license: Apache License, Version 2.0.
+
+src/qm_backend/macros.py adapts GPI2Macro, ZMacro and the macro-installation
+wrapper from qibo-qm-provider's quam_macros/superconducting modules. Changes
+remove Qibo-provider unwrapping/imports and adapt documentation to this package.
+The underlying standard macros remain supplied by qiskit-qm-provider.
+qiskit-qm-provider and qm-qasm are separate downstream dependencies; their own
+licenses apply to those packages.

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qm-backend"
+version = "0.0.1.dev0"
+description = "Prototype QM hardware backend for CQT-S14 Qibo conditional circuits"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+# Initial runtime baseline. The editable CQT fork and site-specific quam_config
+# package must be supplied separately; see environment.md.
+dependencies = [
+  "qibo==0.3.7",
+  "numpy==2.2.6",
+  "qiskit==1.4.6",
+  "qiskit-qasm3-import==0.6.0",
+  "openqasm3[parser]==1.0.1",
+  "qiskit-qm-provider==0.3.5",
+  "qm-qasm==1.8.0",
+  "qm-qua==1.3.1",
+  "quam==0.6.0",
+  "quam-builder @ git+https://github.com/qua-platform/quam-builder.git@ec436282166cb97626767a9b7a0f68a28fceb790",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
